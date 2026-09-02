@@ -48,7 +48,8 @@ def run(cfg):
     stage("analysis", analysis.run)
 
     print("\nAll stages complete. See "
-          f"{os.path.join(cfg.output_dir, 'report.md')} and the figures/ dir.")
+          f"{os.path.join(cfg.output_dir, 'report.md')} / "
+          f"{os.path.join(cfg.output_dir, 'report.pdf')} and the figures/ dir.")
     print("Per-stage seconds:", {k: round(v, 1) for k, v in timings.items()})
 
 

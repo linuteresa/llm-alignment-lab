@@ -1,7 +1,8 @@
 """Analysis: training-curve plots + a written report.
 
 Consumes the JSONL logs each stage writes plus ``eval/results.json`` and
-produces PNG figures and a ``report.md`` summarising:
+produces PNG figures, a ``report.md`` and a ``report.pdf`` (text pages plus the
+figures, built with matplotlib's PDF backend -- no extra dependency) summarising:
 
 * reward-model and DPO training curves,
 * PPO reward / KL / length curves for the healthy vs. reward-hacking runs,
@@ -12,11 +13,13 @@ produces PNG figures and a ``report.md`` summarising:
 from __future__ import annotations
 
 import os
+import re
 from typing import Dict, List, Optional
 
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.backends.backend_pdf import PdfPages
 
 from .cli import parse_cfg
 from .utils import ensure_dir, load_json, read_jsonl
@@ -133,7 +136,7 @@ def make_plots(cfg):
     return fig_dir
 
 
-def write_report(cfg):
+def _report_lines(cfg) -> List[str]:
     res_path = os.path.join(cfg.output_dir, "eval", "results.json")
     res = load_json(res_path) if os.path.exists(res_path) else {}
     pol = res.get("policies", {})
@@ -226,18 +229,132 @@ def write_report(cfg):
             L.append(f"- `figures/{f}`")
     L.append("")
 
+    return L
+
+
+def write_report(cfg) -> str:
+    """Write the Markdown report from the report lines."""
     path = os.path.join(cfg.output_dir, "report.md")
     with open(path, "w") as fh:
-        fh.write("\n".join(L))
+        fh.write("\n".join(_report_lines(cfg)))
     return path
+
+
+# ------------------------------------------------------------------- pdf report
+def _split_cells(row: str) -> List[str]:
+    row = row.strip()
+    if row.startswith("|"):
+        row = row[1:]
+    if row.endswith("|"):
+        row = row[:-1]
+    return [c.strip() for c in row.split("|")]
+
+
+def _is_sep_row(cells: List[str]) -> bool:
+    return bool(cells) and all(c and set(c) <= set("-: ") for c in cells)
+
+
+def _format_table(block: List[str]) -> List[str]:
+    """Turn a Markdown table (list of ``| ... |`` lines) into aligned monospace."""
+    rows, aligns = [], None
+    for line in block:
+        cells = _split_cells(line)
+        if _is_sep_row(cells):
+            aligns = ["r" if c.endswith(":") and not c.startswith(":")
+                      else "c" if c.startswith(":") and c.endswith(":")
+                      else "l" for c in cells]
+            continue
+        rows.append(cells)
+    if not rows:
+        return block
+    ncol = max(len(r) for r in rows)
+    rows = [r + [""] * (ncol - len(r)) for r in rows]
+    aligns = ((aligns or []) + ["l"] * ncol)[:ncol]
+    widths = [max(len(r[c]) for r in rows) for c in range(ncol)]
+
+    def cell(txt: str, w: int, a: str) -> str:
+        return txt.rjust(w) if a == "r" else txt.center(w) if a == "c" else txt.ljust(w)
+
+    out = []
+    for i, r in enumerate(rows):
+        out.append("  " + "  ".join(cell(r[c], widths[c], aligns[c]) for c in range(ncol)))
+        if i == 0:
+            out.append("  " + "  ".join("-" * widths[c] for c in range(ncol)))
+    return out
+
+
+def _render_plaintext(lines: List[str]) -> List[str]:
+    """Markdown report lines -> plain monospace lines (tables aligned, marks stripped)."""
+    # 1. reflow tables
+    flowed, i = [], 0
+    while i < len(lines):
+        if lines[i].lstrip().startswith("|"):
+            block = []
+            while i < len(lines) and lines[i].lstrip().startswith("|"):
+                block.append(lines[i]); i += 1
+            flowed.extend(_format_table(block))
+        else:
+            flowed.append(lines[i]); i += 1
+    # 2. strip inline marks, promote headings, hard-wrap long prose
+    out = []
+    for ln in flowed:
+        ln = ln.replace("**", "").replace("`", "")
+        m = re.match(r"^(#{1,6})\s+(.*)$", ln)
+        if m:
+            title, level = m.group(2), len(m.group(1))
+            out += ["", title.upper() if level <= 2 else title,
+                    ("=" if level == 1 else "-") * len(title)]
+            continue
+        if len(ln) <= 95 or ln.startswith("  "):
+            out.append(ln); continue
+        while len(ln) > 95:
+            cut = ln.rfind(" ", 0, 95)
+            cut = cut if cut > 0 else 95
+            out.append(ln[:cut]); ln = ln[cut:].lstrip()
+        out.append(ln)
+    return out
+
+
+def write_report_pdf(cfg) -> str:
+    """Render the same report as a PDF: text pages followed by full-page figures."""
+    pdf_path = os.path.join(cfg.output_dir, "report.pdf")
+    fig_dir = os.path.join(cfg.output_dir, "figures")
+    text = _render_plaintext(_report_lines(cfg))
+    per_page = 54
+
+    with PdfPages(pdf_path) as pdf:
+        for i in range(0, len(text), per_page):
+            fig = plt.figure(figsize=(8.5, 11))
+            fig.text(0.07, 0.95, "\n".join(text[i:i + per_page]),
+                     family="monospace", fontsize=8.5, va="top", linespacing=1.4)
+            pdf.savefig(fig); plt.close(fig)
+
+        for fname in ["training_curves.png", "ppo_curves.png",
+                      "grpo_curves.png", "method_comparison.png"]:
+            fpath = os.path.join(fig_dir, fname)
+            if not os.path.exists(fpath):
+                continue
+            fig = plt.figure(figsize=(11, 8.5))
+            ax = fig.add_axes([0.04, 0.05, 0.92, 0.88])
+            ax.imshow(plt.imread(fpath)); ax.axis("off")
+            ax.set_title(fname, family="monospace", fontsize=10)
+            pdf.savefig(fig); plt.close(fig)
+
+        meta = pdf.infodict()
+        meta["Title"] = f"Alignment Lab — Results Report ({cfg.preset} preset)"
+        meta["Subject"] = ("SFT / reward model / PPO vs DPO vs GRPO, "
+                           "with a reward-hacking case study")
+    return pdf_path
 
 
 def run(cfg):
     make_plots(cfg)
-    path = write_report(cfg)
+    md_path = write_report(cfg)
+    pdf_path = write_report_pdf(cfg)
     print(f"[analysis] figures -> {os.path.join(cfg.output_dir, 'figures')}")
-    print(f"[analysis] report  -> {path}")
-    return path
+    print(f"[analysis] report  -> {md_path}")
+    print(f"[analysis] report  -> {pdf_path}")
+    return md_path
 
 
 if __name__ == "__main__":

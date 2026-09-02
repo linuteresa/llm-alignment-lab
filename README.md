@@ -33,7 +33,7 @@ Then two more stages measure what happened:
 | Stage | What it does | File |
 |-------|--------------|------|
 | **evaluate** | Scores every method two ways: by the reward model (the *proxy* goal) and by a hand-written "gold" quality score (the *true* goal). Also runs a reward-hacking probe. | `alignment_lab/evaluate.py` |
-| **analysis** | Draws the training-curve charts and writes `outputs/report.md`. | `alignment_lab/analysis.py` |
+| **analysis** | Draws the training-curve charts and writes `outputs/report.md` + `outputs/report.pdf`. | `alignment_lab/analysis.py` |
 
 `alignment_lab/run_all.py` just runs all of the above in order and records how
 long each stage took.
@@ -103,7 +103,8 @@ python3 -m alignment_lab.ppo --preset tiny
 ```
 
 Outputs land in `outputs/`: checkpoints, JSONL logs, `figures/*.png`, and a
-written `report.md`.
+written report as both `report.md` and `report.pdf` (the PDF bundles the tables
+and all four figures into one file).
 
 ---
 
