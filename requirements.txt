@@ -1,0 +1,12 @@
+# Core. On Apple Silicon the default pip `torch` wheel includes the MPS backend.
+torch>=2.2
+transformers>=4.44,<5
+peft>=0.11
+accelerate>=0.30
+datasets>=2.20        # only needed if you swap in real datasets for scale-up
+matplotlib>=3.7
+numpy>=1.24,<2
+
+# Optional: run the tests with `pytest -q` (the suite also runs as a plain
+# script via `python tests/test_smoke.py`, so pytest is not required).
+# pytest>=7

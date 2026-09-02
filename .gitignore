@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+.pytest_cache/
+.ipynb_checkpoints/
+
+# run artifacts (checkpoints, logs, figures, reports)
+outputs/
+outputs_*/
+*.pt
+
+# HF cache if pointed locally
+.cache/
