@@ -27,11 +27,11 @@ test-fast:
 seeds:
 	$(PYTHON) -m rlhf_lab.multiseed --preset tiny --seeds $(SEEDS)
 
-# PPO KL-coefficient sweep: where does PPO tip into reward hacking? (~15 min)
+# PPO KL-coefficient sweep: where does PPO tip into reward hacking? (~10 min after `seeds`)
 kl-sweep:
 	$(PYTHON) -m rlhf_lab.kl_sweep --preset tiny --seeds $(SEEDS)
 
-# GRPO on program synthesis graded by unit tests (~3 min per seed).
+# GRPO on program synthesis graded by unit tests (~5 min per seed).
 program:
 	$(PYTHON) -m rlhf_lab.program_task --seeds $(SEEDS)
 

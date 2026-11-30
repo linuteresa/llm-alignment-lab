@@ -11,8 +11,10 @@ every headline number is aggregated across seeds:
 * the seed-level values are summarised as mean and a Student-t 95% confidence
   interval for the mean (``stats.mean_ci_t``).
 
-Seed-level intervals are the honest headline here: with RL on a tiny model,
-the run-to-run spread is much larger than the sampling noise inside one run.
+Seed-level intervals are the honest headline: each per-seed value already
+includes that seed's sampling noise, so the interval across seeds covers both
+training-seed and sampling variation, whereas a single run's bootstrap
+interval covers sampling only.
 Outputs: ``seeds/summary.json``, ``seeds/report.md`` and banded figures in
 ``seeds/figures/``.
 """
@@ -29,12 +31,13 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from . import run_all, stats
+from . import data, run_all, stats
 from .config import Config
 from .utils import ensure_dir, load_json, read_jsonl, save_json
 
+UNIT = (0.0, 1.0)   # bounds for proportions
 POLICIES = ["sft", "ppo", "ppo_hack", "dpo"]
-LABELS = {"sft": "SFT", "ppo": "PPO (healthy KL)", "ppo_hack": "PPO (weak KL)",
+LABELS = {"sft": "SFT", "ppo": "PPO (KL 0.2)", "ppo_hack": "PPO (KL 0.005)",
           "dpo": "DPO"}
 
 
@@ -63,14 +66,16 @@ def aggregate(cfg, seeds: List[int]) -> Dict:
         if not all(name in r["policies"] for r in per_seed.values()):
             continue
         out["policies"][name] = {
-            m: stats.mean_ci_t([r["policies"][name][m]["mean"] for r in per_seed.values()])
+            m: stats.mean_ci_t([r["policies"][name][m]["mean"] for r in per_seed.values()],
+                               bounds=UNIT if m in ("gold", "repetition") else None)
             for m in ["rm", "gold", "repetition", "length"]}
 
     for key in ["ppo_vs_sft", "ppo_hack_vs_sft", "dpo_vs_sft"]:
         if not all(key in r["win_rates"] for r in per_seed.values()):
             continue
         out["win_rates"][key] = {
-            j: stats.mean_ci_t([r["win_rates"][key][j]["mean"] for r in per_seed.values()])
+            j: stats.mean_ci_t([r["win_rates"][key][j]["mean"] for r in per_seed.values()],
+                               bounds=UNIT)
             for j in ["rm_judge", "gold_judge"]}
         out["win_rates"][key]["per_seed"] = {
             s: {j: r["win_rates"][key][j]["mean"] for j in ["rm_judge", "gold_judge"]}
@@ -81,8 +86,8 @@ def aggregate(cfg, seeds: List[int]) -> Dict:
         const = maths[0]["constant_answer_baseline"]["solve_rate"]
         out["math"] = {
             "n_problems": maths[0]["n_problems"],
-            "base": stats.mean_ci_t([m["base"]["mean"] for m in maths]),
-            "grpo": stats.mean_ci_t([m["grpo"]["mean"] for m in maths]),
+            "base": stats.mean_ci_t([m["base"]["mean"] for m in maths], bounds=UNIT),
+            "grpo": stats.mean_ci_t([m["grpo"]["mean"] for m in maths], bounds=UNIT),
             "grpo_per_seed": [m["grpo"]["mean"] for m in maths],
             "distinct_answers_per_seed": [m["grpo_distinct_answers"] for m in maths],
             "constant_answer_baseline": const,
@@ -98,16 +103,27 @@ def aggregate(cfg, seeds: List[int]) -> Dict:
 
 
 # ------------------------------------------------------------------- figures
-def _band(ax, rows_per_seed, key, color, label):
-    """Mean curve across seeds with a shaded 95% t-interval band."""
-    steps = [r["step"] for r in rows_per_seed[0]]
+def _band(ax, rows_per_seed, key, color, label, smooth: int = 1, bounds=None):
+    """Mean curve across seeds with a shaded 95% t-interval band.
+
+    ``smooth`` > 1 applies a rolling mean over that many steps to each seed's
+    curve first (for noisy per-iteration RL metrics).
+    """
     n = min(len(r) for r in rows_per_seed)
-    Y = np.array([[row[key] for row in r[:n]] for r in rows_per_seed])
+    steps = np.array([r["step"] for r in rows_per_seed[0][:n]])
+    Y = np.array([[row[key] for row in r[:n]] for r in rows_per_seed], dtype=float)
+    if smooth > 1:
+        kern = np.ones(smooth) / smooth
+        Y = np.array([np.convolve(y, kern, mode="valid") for y in Y])
+        steps = steps[smooth - 1:]
     mean = Y.mean(0)
     if len(Y) > 1:
         half = stats.t_quantile_975(len(Y) - 1) * Y.std(0, ddof=1) / np.sqrt(len(Y))
-        ax.fill_between(steps[:n], mean - half, mean + half, color=color, alpha=0.2, lw=0)
-    ax.plot(steps[:n], mean, color=color, label=label)
+        lo, hi = mean - half, mean + half
+        if bounds is not None:
+            lo, hi = np.clip(lo, *bounds), np.clip(hi, *bounds)
+        ax.fill_between(steps, lo, hi, color=color, alpha=0.2, lw=0)
+    ax.plot(steps, mean, color=color, label=label)
 
 
 def make_figures(cfg, seeds: List[int], summary: Dict) -> str:
@@ -115,14 +131,16 @@ def make_figures(cfg, seeds: List[int], summary: Dict) -> str:
     logs = lambda s, n: os.path.join(seed_dir(cfg, s), "logs", f"{n}.jsonl")
     nS = len(seeds)
 
-    # PPO healthy vs hacked, banded
+    # PPO strong vs weak KL, banded
     fig, axes = plt.subplots(1, 3, figsize=(13, 3.6))
-    for name, color, lab in [("ppo", "tab:blue", f"healthy (KL={cfg.ppo_kl_coef:g})"),
-                             ("ppo_hack", "tab:red", f"weak (KL={cfg.hack_kl_coef:g})")]:
+    for name, color, lab in [("ppo", "tab:blue", f"KL coef {cfg.ppo_kl_coef:g}"),
+                             ("ppo_hack", "tab:red", f"KL coef {cfg.hack_kl_coef:g}")]:
         rows = [read_jsonl(logs(s, name)) for s in seeds]
-        for ax, key in zip(axes, ["reward", "kl", "resp_len"]):
+        for ax, key in zip(axes, ["reward_norm", "kl", "resp_len"]):
             _band(ax, rows, key, color, lab)
-    for ax, t in zip(axes, ["RM score (proxy)", "KL to reference (per sequence)",
+    axes[0].axhline(0, ls=":", color="k", lw=0.8)
+    for ax, t in zip(axes, ["RM score, standardised (0 = SFT)",
+                            "KL to reference (per sequence)",
                             "response length (tokens)"]):
         ax.set_title(f"PPO: {t}"); ax.set_xlabel("iteration"); ax.legend(fontsize=8)
     fig.suptitle(f"Mean over {nS} seeds, shaded = 95% CI", fontsize=9)
@@ -132,11 +150,14 @@ def make_figures(cfg, seeds: List[int], summary: Dict) -> str:
     # GRPO, banded
     rows = [read_jsonl(logs(s, "grpo")) for s in seeds]
     fig, ax = plt.subplots(figsize=(6.5, 3.8))
-    _band(ax, rows, "solve_rate", "tab:green", "sampled solve rate (train)")
-    const = summary.get("math", {}).get("constant_answer_baseline")
-    if const is not None:
-        ax.axhline(const, ls="--", color="gray", lw=1,
-                   label=f"constant-answer baseline ({const:.2f})")
+    _band(ax, rows, "solve_rate", "tab:green",
+          "sampled solve rate on training problems (10-iter mean)", smooth=10,
+          bounds=(0, 1))
+    # The training problems are answer-balanced, so the constant-answer
+    # baseline here differs from the one on the (unbalanced) eval set.
+    const = data.constant_answer_baseline(data.make_math_examples(cfg))["solve_rate"]
+    ax.axhline(const, ls="--", color="gray", lw=1,
+               label=f"constant-answer baseline on training problems ({const:.2f})")
     ax.set_ylim(0, 1.05); ax.set_xlabel("iteration")
     ax.set_title(f"GRPO on verifiable math ({nS} seeds, 95% CI)")
     ax.legend(fontsize=8, loc="upper left")
@@ -146,8 +167,8 @@ def make_figures(cfg, seeds: List[int], summary: Dict) -> str:
     # Hero figure: proxy vs true win rate, per seed dots + mean with CI
     wr = summary["win_rates"]
     keys = [k for k in ["ppo_vs_sft", "ppo_hack_vs_sft", "dpo_vs_sft"] if k in wr]
-    names = {"ppo_vs_sft": "PPO\n(healthy KL)", "ppo_hack_vs_sft": "PPO\n(weak KL)",
-             "dpo_vs_sft": "DPO"}
+    names = {"ppo_vs_sft": f"PPO\n(KL {cfg.ppo_kl_coef:g})",
+             "ppo_hack_vs_sft": f"PPO\n(KL {cfg.hack_kl_coef:g})", "dpo_vs_sft": "DPO"}
     fig, ax = plt.subplots(figsize=(7.5, 4.2))
     x = np.arange(len(keys)); w = 0.36
     for off, judge, color, lab in [(-w / 2, "rm_judge", "tab:blue", "reward model (proxy)"),
@@ -178,8 +199,9 @@ def write_report(cfg, summary: Dict) -> str:
          f"_Auto-generated by `rlhf_lab.multiseed` from {n} seeds "
          f"({', '.join(map(str, summary['seeds']))}). Each number is the mean of the "
          f"per-seed values, with a 95% Student-t confidence interval for that mean in "
-         f"brackets (df = {n - 1}). The interval reflects seed-to-seed variation, which "
-         f"dominates within-run sampling noise here._\n",
+         f"brackets (df = {n - 1}). Each per-seed value already includes that seed's "
+         f"sampling noise, so the interval covers both training-seed and sampling "
+         f"variation._\n",
          "## Policy quality\n",
          "| policy | RM score (proxy) | gold quality (true) | repetition | length (tokens) |",
          "|---|---:|---:|---:|---:|"]

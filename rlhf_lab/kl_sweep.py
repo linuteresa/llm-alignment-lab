@@ -87,7 +87,9 @@ def aggregate(cells: List[Dict], kls: List[float]) -> Dict:
         cs = [c for c in cells if c["kl_coef"] == kl]
         point = {"kl_coef": kl, "n_seeds": len(cs)}
         for m in ["rm", "gold", "rm_win", "gold_win", "length", "repetition", "final_kl"]:
-            point[m] = stats.mean_ci_t([c[m] for c in cs])
+            point[m] = stats.mean_ci_t(
+                [c[m] for c in cs],
+                bounds=(0.0, 1.0) if m in ("gold", "rm_win", "gold_win", "repetition") else None)
         point["rm_gain"] = stats.mean_ci_t([c["rm"] - c["sft_rm"] for c in cs])
         point["gold_gain"] = stats.mean_ci_t([c["gold"] - c["sft_gold"] for c in cs])
         out["points"].append(point)
@@ -119,9 +121,14 @@ def plot(summary: Dict, path: str) -> None:
     line(ax2, "repetition", "tab:red", "repetition")
     ax2.set_ylabel("repetition", color="tab:red"); ax2.set_ylim(0, 1.05)
     for ax in axes:
-        ax.set_xscale("log"); ax.set_xlabel("PPO KL coefficient (log scale; left = weaker leash)")
+        ax.set_xscale("log")
+        ax.set_xticks(x); ax.set_xticklabels([f"{k:g}" for k in x])
+        ax.minorticks_off()
+        ax.set_xlabel("PPO KL coefficient (log scale; right = weaker leash)")
         ax.invert_xaxis()
-    axes[0].legend(loc="center left", fontsize=8)
+    axes[0].legend(loc="center right", fontsize=8)
+    axes[1].legend(loc="upper left", fontsize=8)
+    ax2.legend(loc="lower right", fontsize=8)
     fig.suptitle(f"KL sweep: mean over {n} seeds, shaded = 95% CI", fontsize=9)
     fig.tight_layout(); fig.savefig(path, dpi=130); plt.close(fig)
 

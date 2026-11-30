@@ -1,4 +1,4 @@
-"""End-to-end pipeline: SFT -> RM -> PPO (healthy) -> PPO (hacked) -> DPO ->
+"""End-to-end pipeline: SFT -> RM -> PPO (KL 0.2) -> PPO (KL 0.005) -> DPO ->
 GRPO -> eval -> analysis.
 
     python -m rlhf_lab.run_all --preset tiny     # CPU, ~2-3 min
@@ -33,7 +33,7 @@ def run(cfg):
     stage("sft", sft.run)
     stage("reward_model", reward_model.run)
 
-    # Healthy PPO (properly regularised).
+    # PPO with the default (strong) KL leash.
     stage("ppo", ppo.run)
 
     # Reward-hacking PPO: same everything, weak KL leash. We point its logs at

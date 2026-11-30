@@ -1,0 +1,56 @@
+{
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "n_problems": 12,
+  "baselines": {
+    "always \"x\"": 0.25,
+    "best single fixed expression": 0.25
+  },
+  "warmup_solve_rate": {
+    "mean": 0.15,
+    "lo": 0.03667027456723161,
+    "hi": 0.2633297254327684,
+    "sd": 0.09128709291752769,
+    "n": 5
+  },
+  "grpo_solve_rate": {
+    "mean": 0.6333333333333333,
+    "lo": 0.47643543305703545,
+    "hi": 0.7902312336096311,
+    "sd": 0.12638125740085918,
+    "n": 5
+  },
+  "grpo_tests_passed": {
+    "mean": 0.6833333333333333,
+    "lo": 0.5309778954768379,
+    "hi": 0.8356887711898288,
+    "sd": 0.12272230395852617,
+    "n": 5
+  },
+  "grpo_per_seed": [
+    0.5,
+    0.75,
+    0.6666666666666666,
+    0.75,
+    0.5
+  ],
+  "distinct_answers_per_seed": [
+    6,
+    7,
+    7,
+    7,
+    5
+  ],
+  "seeds_beating_best_shortcut": 5,
+  "overrides": {
+    "grpo_env": "program",
+    "grpo_iters": 400,
+    "grpo_group_size": 16,
+    "grpo_lr": 0.0003
+  }
+}
