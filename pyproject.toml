@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rlhf-from-scratch"
+version = "0.2.0"
+description = "SFT, reward modelling, PPO, DPO and GRPO hand-written in PyTorch, with a reward-hacking study and uncertainty on every result."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Linu Anil Teresa" }]
+dependencies = [
+    "torch>=2.2",
+    "transformers>=4.44,<5",
+    "peft>=0.11",
+    "accelerate>=0.30",
+    "matplotlib>=3.7",
+    "numpy>=1.24",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+crosscheck = ["trl>=1.0", "datasets>=2.20"]
+
+[tool.setuptools]
+packages = ["rlhf_lab"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

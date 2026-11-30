@@ -1,16 +1,19 @@
 """RLHF from Scratch.
 
-A from-first-principles implementation of the modern preference-optimization
-stack, all hand-rolled in PyTorch so the algorithms (not just the library APIs)
-are on display:
+A from-first-principles implementation of the modern post-training stack, all
+hand-written in PyTorch so the algorithms (not just library APIs) are on display:
 
-    SFT (LoRA)  ->  Reward Model (Bradley-Terry)  ->  PPO
-                                                    \\-> DPO   (no RM, no RL loop)
-                                                    \\-> GRPO  (verifiable reward, no value net)
+    SFT  ->  Reward Model (Bradley-Terry)  ->  PPO
+                                           \\-> DPO   (no RM, no RL loop)
+    GRPO on verifiable environments (addition; program synthesis graded by
+    unit tests), no value network
 
-Everything runs cheaply on a single machine (Apple Silicon / MPS, CUDA, or CPU)
-using tiny models and synthetic-but-learnable data, then scales up by swapping a
-config preset.
+plus the measurement around it: a reward-hacking study, a KL sweep, shortcut
+baselines for verifiable rewards, and 95% intervals on every reported number
+(``stats.py``, ``multiseed.py``).
+
+Everything runs on a laptop CPU with the ``tiny`` preset; the ``small`` preset
+swaps in SmolLM2-135M with LoRA for Apple Silicon (MPS) or a single GPU.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

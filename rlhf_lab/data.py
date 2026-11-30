@@ -155,15 +155,38 @@ def math_problem_set(cfg) -> List[Dict]:
 
 # ----------------------------------------------------------------- math data
 def make_math_examples(cfg) -> List[Dict]:
-    """Verifiable addition problems. Kept single/low-digit so a tiny model can
-    actually improve within a few GRPO iterations."""
+    """Verifiable addition problems for GRPO training.
+
+    Kept single/low-digit so a tiny model can improve within a few hundred
+    GRPO iterations. With ``cfg.math_balance_answers`` the *answer* is drawn
+    uniformly first and the operands second. Without balancing, sums of two
+    uniform digits pile up in the middle (for 0..2 + 0..2, a third of all
+    problems have answer 2), and the policy can earn a lot of reward by
+    always giving the most common answer without reading the question.
+    """
     rng = random.Random(cfg.seed + 4)
     hi = 2 if cfg.preset == "tiny" else 9
     out = []
     for _ in range(cfg.n_math):
-        a, b = rng.randint(0, hi), rng.randint(0, hi)
+        if cfg.math_balance_answers:
+            ans = rng.randint(0, 2 * hi)
+            a = rng.randint(max(0, ans - hi), min(hi, ans))
+            b = ans - a
+        else:
+            a, b = rng.randint(0, hi), rng.randint(0, hi)
         out.append({"prompt": f"Q: {a} + {b} =\nA:", "answer": a + b, "a": a, "b": b})
     return out
+
+
+def constant_answer_baseline(problems: List[Dict]) -> Dict:
+    """Best accuracy achievable by always giving one fixed answer.
+
+    A policy that does not beat this has not learned to read the question.
+    """
+    from collections import Counter
+    counts = Counter(p["answer"] for p in problems)
+    ans, k = counts.most_common(1)[0]
+    return {"answer": ans, "solve_rate": k / len(problems)}
 
 
 _INT_RE = re.compile(r"-?\d+")
@@ -207,4 +230,6 @@ def vocab_corpus() -> List[str]:
     corpus += [f"Q: {a} + {b} =\nA:" for a in range(10) for b in range(10)]
     corpus += [str(n) for n in range(0, 19)]          # possible answers
     corpus += ["User: Assistant: Q: A: + = ? . , '"]  # scaffold safety net
+    # program-synthesis environment (envs.ProgramEnv): f ( 1 ) = 3 ; f ( x ) = x + 2
+    corpus += ["f ( x ) = ; x + - *"] + [str(n) for n in range(19, 40)]
     return corpus
