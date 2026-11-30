@@ -1,4 +1,4 @@
-"""LLM Alignment Lab.
+"""RLHF from Scratch.
 
 A from-first-principles implementation of the modern preference-optimization
 stack, all hand-rolled in PyTorch so the algorithms (not just the library APIs)

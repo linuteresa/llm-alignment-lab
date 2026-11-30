@@ -18,11 +18,11 @@ import torch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from alignment_lab.config import Config          # noqa: E402
-from alignment_lab.models import load_tokenizer  # noqa: E402
-from alignment_lab.ppo import compute_gae        # noqa: E402
-from alignment_lab.sampling import build_supervised_batch  # noqa: E402
-from alignment_lab.utils import read_jsonl       # noqa: E402
+from rlhf_lab.config import Config          # noqa: E402
+from rlhf_lab.models import load_tokenizer  # noqa: E402
+from rlhf_lab.ppo import compute_gae        # noqa: E402
+from rlhf_lab.sampling import build_supervised_batch  # noqa: E402
+from rlhf_lab.utils import read_jsonl       # noqa: E402
 
 
 def test_gae_basic():
@@ -58,7 +58,7 @@ def test_supervised_batch_mask():
 
 def test_end_to_end_learns(tmpdir="outputs_test"):
     import dataclasses
-    from alignment_lab import sft, reward_model, ppo, dpo, grpo
+    from rlhf_lab import sft, reward_model, ppo, dpo, grpo
     cfg = Config.preset_tiny()
     cfg = dataclasses.replace(
         cfg, output_dir=tmpdir, sft_steps=40, rm_steps=40, ppo_iters=8,
