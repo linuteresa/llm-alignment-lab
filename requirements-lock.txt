@@ -1,0 +1,10 @@
+# Exact versions the committed sample_results/ were produced with
+# (Python 3.13, CPU, Linux). Install with: pip install -r requirements-lock.txt
+torch==2.15.0
+transformers==4.57.6
+tokenizers==0.22.2
+peft==0.22.0
+accelerate==1.16.0
+matplotlib==3.11.2
+numpy==2.5.5
+pytest==9.2.0

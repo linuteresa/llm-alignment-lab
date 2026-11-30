@@ -4,7 +4,7 @@ One dataclass holds the knobs for all five stages so the pipeline stays
 consistent (same base model, tokenizer, sequence lengths everywhere). Two
 presets are provided:
 
-  * ``tiny``  : a randomly-initialised ~10M-param GPT-2 and a handful of steps.
+  * ``tiny``  : a randomly-initialised ~0.8M-param GPT-2 and a handful of steps.
                 Runs in seconds on CPU. This is the correctness / CI preset --
                 its job is to prove the *loops* are right, not to produce a good
                 model.
@@ -58,6 +58,7 @@ class Config:
     n_sft: int = 256
     n_pref: int = 256
     n_math: int = 256
+    math_balance_answers: bool = True   # see data.make_math_examples
     n_eval: int = 64               # prompt pool size for PPO rollouts
     # Evaluation samples this many replies (temperature gen_temperature) for
     # each distinct eval prompt. See evaluate.py.
@@ -119,6 +120,16 @@ class Config:
     grpo_kl_coef: float = 0.02
     grpo_format_bonus: float = 0.1
     grpo_max_gen_len: int = 4      # answers are short numbers -> short rollouts
+    grpo_env: str = "addition"     # "addition" or "program" (see envs.py)
+    grpo_warmup_steps: int = 60    # format-only SFT, for envs that define one
+    # Stability options from DAPO (Yu et al., 2025) and Dr. GRPO (Liu et al., 2025).
+    # clip_high > clip loosens only the upper ratio bound ("clip-higher"), so
+    # low-probability correct answers can still be pushed up, which fights
+    # entropy collapse. Groups where every completion earns the same reward
+    # have zero advantage and only add KL pull, so they can be dropped.
+    grpo_clip_high: Optional[float] = None   # None -> symmetric (= grpo_clip)
+    grpo_drop_uniform_groups: bool = False
+    grpo_scale_by_std: bool = True           # False -> Dr. GRPO (mean-centre only)
 
     # ------------------------------------------------------------- sampling
     gen_temperature: float = 1.0
@@ -130,8 +141,13 @@ class Config:
         # LoRA on a *random* frozen base can't learn, so the correctness/CI
         # preset full-fine-tunes the tiny model. LoRA is exercised on the
         # `small` preset (a real pretrained base), where it belongs.
+        # GRPO from a random init collapses to a near-deterministic policy at
+        # high learning rates (identical samples -> zero group variance -> no
+        # gradient). A lower LR, a stronger KL anchor to the high-entropy
+        # init and clip-higher keep it exploring; see README "GRPO shortcut".
         return cls(preset="tiny", use_lora=False, sft_steps=80, sft_lr=1e-3,
-                   grpo_iters=120, grpo_lr=5e-4, grpo_kl_coef=0.04,
+                   grpo_iters=200, grpo_lr=2e-4, grpo_kl_coef=0.1,
+                   grpo_clip_high=0.28,
                    max_gen_len=40)  # headroom so the reward-hack demo can drift
 
     @classmethod

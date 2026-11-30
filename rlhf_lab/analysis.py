@@ -212,8 +212,13 @@ def _report_lines(cfg) -> List[str]:
     if math:
         L.append(f"GRPO on verifiable math, greedy answers on all {math['n_problems']} "
                  f"distinct problems (Wilson 95% intervals): solve rate "
-                 f"{f(math['base'])} (base) → {f(math.get('grpo'))} (GRPO). The reward is a "
-                 f"program, so the policy cannot raise it without answering correctly.\n")
+                 f"{f(math['base'])} (base) → {f(math.get('grpo'))} (GRPO). For comparison, "
+                 f"always giving the single most common answer would score "
+                 f"{math['constant_answer_baseline']['solve_rate']:.2f}; the GRPO policy gives "
+                 f"{math.get('grpo_distinct_answers', 'n/a')} distinct answers across the "
+                 f"{math['n_problems']} problems. A verifiable reward cannot be fooled about "
+                 f"correctness, but it can still be farmed by a shortcut like a constant "
+                 f"answer, so the baseline is the bar to beat.\n")
 
     L.append("### Compute / stability trade-offs\n")
     if timings:
