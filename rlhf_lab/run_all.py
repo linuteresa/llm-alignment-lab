@@ -1,11 +1,11 @@
 """End-to-end pipeline: SFT -> RM -> PPO (healthy) -> PPO (hacked) -> DPO ->
 GRPO -> eval -> analysis.
 
-    python -m alignment_lab.run_all --preset tiny     # CPU, ~2-3 min
-    python -m alignment_lab.run_all --preset small    # MPS/GPU
+    python -m rlhf_lab.run_all --preset tiny     # CPU, ~2-3 min
+    python -m rlhf_lab.run_all --preset small    # MPS/GPU
 
 Each stage writes its checkpoint/logs under ``output_dir`` and can also be run
-on its own (``python -m alignment_lab.<stage>``); this script just wires them
+on its own (``python -m rlhf_lab.<stage>``); this script just wires them
 together and records per-stage wall-clock in ``timings.json``.
 """
 

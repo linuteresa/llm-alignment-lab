@@ -22,20 +22,20 @@ steps, one after another**, and then compares them.
 
 | # | Stage | What it does, in one sentence | File |
 |---|-------|-------------------------------|------|
-| 1 | **SFT** (supervised fine-tuning) | Show the model example good answers and train it to copy them. | `alignment_lab/sft.py` |
-| 2 | **Reward model** | Train a *separate* model that looks at two answers and predicts which one a human would prefer — an automatic "judge". | `alignment_lab/reward_model.py` |
-| 3 | **PPO** | The classic RLHF loop: the model writes answers, the judge scores them, and the model is nudged toward higher-scoring answers — while a "KL leash" stops it from drifting too far from stage 1. | `alignment_lab/ppo.py` |
-| 4 | **DPO** | A newer, simpler method that reaches the same goal *without* a reward model and *without* reinforcement learning — it learns straight from the preference pairs. | `alignment_lab/dpo.py` |
-| 5 | **GRPO** | The DeepSeek-R1 method: reinforcement learning on math problems where the answer can be checked as literally right or wrong, so no "judge" is needed. | `alignment_lab/grpo.py` |
+| 1 | **SFT** (supervised fine-tuning) | Show the model example good answers and train it to copy them. | `rlhf_lab/sft.py` |
+| 2 | **Reward model** | Train a *separate* model that looks at two answers and predicts which one a human would prefer — an automatic "judge". | `rlhf_lab/reward_model.py` |
+| 3 | **PPO** | The classic RLHF loop: the model writes answers, the judge scores them, and the model is nudged toward higher-scoring answers — while a "KL leash" stops it from drifting too far from stage 1. | `rlhf_lab/ppo.py` |
+| 4 | **DPO** | A newer, simpler method that reaches the same goal *without* a reward model and *without* reinforcement learning — it learns straight from the preference pairs. | `rlhf_lab/dpo.py` |
+| 5 | **GRPO** | The DeepSeek-R1 method: reinforcement learning on math problems where the answer can be checked as literally right or wrong, so no "judge" is needed. | `rlhf_lab/grpo.py` |
 
 Then two more stages measure what happened:
 
 | Stage | What it does | File |
 |-------|--------------|------|
-| **evaluate** | Scores every method two ways: by the reward model (the *proxy* goal) and by a hand-written "gold" quality score (the *true* goal). Also runs a reward-hacking probe. | `alignment_lab/evaluate.py` |
-| **analysis** | Draws the training-curve charts and writes `outputs/report.md` + `outputs/report.pdf`. | `alignment_lab/analysis.py` |
+| **evaluate** | Scores every method two ways: by the reward model (the *proxy* goal) and by a hand-written "gold" quality score (the *true* goal). Also runs a reward-hacking probe. | `rlhf_lab/evaluate.py` |
+| **analysis** | Draws the training-curve charts and writes `outputs/report.md` + `outputs/report.pdf`. | `rlhf_lab/analysis.py` |
 
-`alignment_lab/run_all.py` just runs all of the above in order and records how
+`rlhf_lab/run_all.py` just runs all of the above in order and records how
 long each stage took.
 
 ---
@@ -74,7 +74,7 @@ is nothing to game. Its math solve-rate goes from 0.00 to ~0.30 over training.)
 
 ## The two presets
 
-Same code, one config switch (`alignment_lab/config.py`):
+Same code, one config switch (`rlhf_lab/config.py`):
 
 | | `tiny` (default) | `small` |
 |---|---|---|
@@ -99,7 +99,7 @@ make test     # fast correctness checks
 Every stage can also be run on its own, e.g.:
 
 ```bash
-python3 -m alignment_lab.ppo --preset tiny
+python3 -m rlhf_lab.ppo --preset tiny
 ```
 
 Outputs land in `outputs/`: checkpoints, JSONL logs, `figures/*.png`, and a
