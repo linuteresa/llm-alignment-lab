@@ -1,4 +1,4 @@
-.PHONY: setup tiny small test test-fast seeds kl-sweep program crosscheck judge results clean stages
+.PHONY: setup demo tiny small test test-fast seeds kl-sweep program crosscheck judge results clean stages
 
 # Override with `make tiny PYTHON=python` if `python3` is not the right interpreter.
 PYTHON ?= python3
@@ -6,6 +6,10 @@ SEEDS ?= 0 1 2 3 4
 
 setup:
 	pip install -r requirements.txt
+
+# One-minute demo: PPO hacking a reward model, printed to the terminal.
+demo:
+	$(PYTHON) -m rlhf_lab.demo
 
 # One seed of the full pipeline on the offline tiny preset (CPU, ~2 min).
 tiny:
