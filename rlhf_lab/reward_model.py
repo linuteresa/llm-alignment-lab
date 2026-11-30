@@ -10,6 +10,10 @@ so the negative log-likelihood is
 
     L = -log sigmoid(r_chosen - r_rejected).
 
+A Bradley-Terry loss only constrains score *differences*, so on easy data the
+scores can drift to large saturated values. A small reward-centering term,
+``rm_center_coef * (r_chosen + r_rejected)^2``, keeps them near zero.
+
 The scalar is read from the hidden state at the last real token (see
 ``models.RewardModel``). This RM is the learned reward that PPO will optimise --
 and, because our synthetic ``chosen`` replies are systematically longer/politer,
@@ -58,8 +62,10 @@ def run(cfg):
         r_rejected = _score(rm, tokenizer, prompts,
                             [b["rejected"] for b in batch], cfg, device)
 
-        # Bradley-Terry loss
-        loss = -F.logsigmoid(r_chosen - r_rejected).mean()
+        # Bradley-Terry loss, plus reward centering so scores stay O(1)
+        bt_loss = -F.logsigmoid(r_chosen - r_rejected).mean()
+        center = ((r_chosen + r_rejected) ** 2).mean()
+        loss = bt_loss + cfg.rm_center_coef * center
         opt.zero_grad()
         loss.backward()
         torch.nn.utils.clip_grad_norm_(rm.parameters(), 1.0)
@@ -68,7 +74,8 @@ def run(cfg):
         if step % 10 == 0 or step == 1:
             acc = (r_chosen > r_rejected).float().mean().item()
             margin = (r_chosen - r_rejected).mean().item()
-            logger.log(step=step, loss=loss.item(), acc=acc, margin=margin)
+            logger.log(step=step, loss=bt_loss.item(), acc=acc, margin=margin,
+                       mean_score=(r_chosen + r_rejected).mean().item() / 2)
 
     save_path = os.path.join(cfg.output_dir, "reward_model", "rm.pt")
     save_module(rm, save_path)

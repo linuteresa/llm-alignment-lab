@@ -81,6 +81,22 @@ def run(cfg, save_name: str = "ppo", log_name: str = "ppo"):
     rng = random.Random(cfg.seed + 11)
     print(f"[ppo] device={device}  trainable params={sum(p.numel() for p in params):,}")
 
+    # Reward normalisation: measure the RM's score distribution on rollouts
+    # from the frozen SFT reference once, and standardise against it. A reward
+    # of 0 then means "as good as SFT" and 1 means "one SFT std better".
+    rm_mu, rm_sigma = 0.0, 1.0
+    if cfg.ppo_normalize_reward:
+        with torch.no_grad():
+            ref_scores = []
+            for s in range(0, len(prompts_pool), 32):
+                r = generate(reference, tokenizer, prompts_pool[s:s + 32], cfg)
+                ref_scores.append(rm(r["full_ids"], r["full_mask"]))
+            ref_scores = torch.cat(ref_scores)
+            rm_mu = ref_scores.mean().item()
+            rm_sigma = max(ref_scores.std().item(), 1e-3)
+        print(f"[ppo] reward normalisation from SFT rollouts: "
+              f"mean={rm_mu:.3f} std={rm_sigma:.3f}")
+
     for it in range(1, cfg.ppo_iters + 1):
         # ---------------------------------------------------------- rollout
         prompts = [rng.choice(prompts_pool) for _ in range(cfg.ppo_rollout_prompts)]
@@ -95,8 +111,9 @@ def run(cfg, save_name: str = "ppo", log_name: str = "ppo"):
             old_logp, old_values = old["logp"], old["values"]
             ref_logp = response_scores(reference, full_ids, full_mask,
                                        input_len)["logp"]
-            rm_score = rm(full_ids, full_mask)           # [B]
-            rm_score = rm_score.clamp(-cfg.ppo_reward_clip, cfg.ppo_reward_clip)
+            rm_raw = rm(full_ids, full_mask)             # [B]
+            rm_score = ((rm_raw - rm_mu) / rm_sigma).clamp(
+                -cfg.ppo_reward_clip, cfg.ppo_reward_clip)
 
         # --------------------------------------------- reward shaping (KL + RM)
         kl = (old_logp - ref_logp)                       # [B, L] per-token KL est
@@ -159,7 +176,8 @@ def run(cfg, save_name: str = "ppo", log_name: str = "ppo"):
         mean_kl = masked_sum(kl, mask).mean().item()   # total KL per sequence
         logger.log(
             step=it,
-            reward=rm_score.mean().item(),
+            reward=rm_raw.mean().item(),          # raw RM score (comparable to eval)
+            reward_norm=rm_score.mean().item(),   # what PPO actually optimises
             kl=mean_kl,
             resp_len=mean_len,
             pg_loss=stats["pg_loss"] / n,

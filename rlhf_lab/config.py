@@ -58,7 +58,13 @@ class Config:
     n_sft: int = 256
     n_pref: int = 256
     n_math: int = 256
-    n_eval: int = 64
+    n_eval: int = 64               # prompt pool size for PPO rollouts
+    # Evaluation samples this many replies (temperature gen_temperature) for
+    # each distinct eval prompt. See evaluate.py.
+    eval_samples_per_prompt: int = 8
+    # Mix of preference-pair kinds: (quality, truncated, verbose). The verbose
+    # pairs encode a labeller verbosity bias. See data.make_pref_examples.
+    pref_mix: tuple = (0.4, 0.3, 0.3)
 
     # ------------------------------------------------------------------ SFT
     sft_steps: int = 60
@@ -69,6 +75,9 @@ class Config:
     rm_steps: int = 80
     rm_batch_size: int = 16
     rm_lr: float = 5e-4
+    # Reward centering (Eisenstein et al., 2023): penalise (r_chosen + r_rejected)^2
+    # so scores stay near zero instead of drifting to a saturated +/- constant.
+    rm_center_coef: float = 0.01
 
     # ------------------------------------------------------------------ PPO
     ppo_iters: int = 30            # number of rollout->update cycles
@@ -83,7 +92,12 @@ class Config:
     ppo_gamma: float = 1.0         # RLHF usually uses gamma=1 (no discount)
     ppo_lam: float = 0.95          # GAE lambda
     ppo_kl_coef: float = 0.2       # per-token KL-to-reference penalty (healthy)
-    ppo_reward_clip: float = 6.0   # clip the raw RM score for stability
+    # The raw RM score is standardised with the mean/std of RM scores on SFT
+    # rollouts (measured once before training), then clipped. Without this the
+    # reward's scale depends on the RM's arbitrary offset, and a clip set near
+    # the SFT score silently removes the learning signal.
+    ppo_normalize_reward: bool = True
+    ppo_reward_clip: float = 5.0   # clip, in standardised units
     ppo_whiten_rewards: bool = False
     # A deliberately under-regularised PPO run for the reward-hacking case study:
     # same reward setup, only the KL leash is loosened.

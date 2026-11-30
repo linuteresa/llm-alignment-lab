@@ -20,9 +20,10 @@ from __future__ import annotations
 import os
 from typing import Callable, Dict, List
 
+import numpy as np
 import torch
 
-from . import data
+from . import data, stats
 from .cli import parse_cfg
 from .models import load_policy, load_reward_model, load_tokenizer, build_policy
 from .sampling import build_supervised_batch, generate
@@ -68,88 +69,110 @@ def repetition(text: str) -> float:
 
 # ---------------------------------------------------------------- win rates
 def win_rate(scores_a: List[float], scores_b: List[float]) -> float:
+    """Fraction of paired items where A beats B (ties count 0.5)."""
     wins = sum(1.0 if a > b else (0.5 if a == b else 0.0)
                for a, b in zip(scores_a, scores_b))
     return wins / max(len(scores_a), 1)
 
 
 @torch.no_grad()
-def sample_texts(cfg, tokenizer, ckpt_dir, prompts, device) -> List[str]:
+def sample_texts(cfg, tokenizer, ckpt_dir, prompts, device,
+                 greedy: bool = True) -> List[str]:
     model = load_policy(cfg, tokenizer, ckpt_dir, trainable=False)
     texts = []
     from .utils import batched
     for chunk in batched(prompts, 32):
-        texts += generate(model, tokenizer, chunk, cfg, greedy=True)["texts"]
+        texts += generate(model, tokenizer, chunk, cfg, greedy=greedy)["texts"]
     del model
     return texts
 
 
 @torch.no_grad()
-def math_solve_rate(cfg, tokenizer, model, examples, device) -> float:
+def math_correct(cfg, tokenizer, model, problems, device) -> List[int]:
+    """Greedy answer to every problem; 1 if correct else 0."""
     from .utils import batched
-    correct = 0
-    for chunk in batched(examples, 32):
+    out = []
+    for chunk in batched(problems, 32):
         prompts = [e["prompt"] for e in chunk]
         texts = generate(model, tokenizer, prompts, cfg, greedy=True,
                          max_new_tokens=cfg.grpo_max_gen_len)["texts"]
-        for e, t in zip(chunk, texts):
-            correct += int(data.is_correct(t, e["answer"]))
-    return correct / max(len(examples), 1)
+        out += [int(data.is_correct(t, e["answer"])) for e, t in zip(chunk, texts)]
+    return out
 
 
 def run(cfg) -> Dict:
+    """Score every policy and write ``eval/results.json``.
+
+    Assistant task: each policy samples K = ``cfg.eval_samples_per_prompt``
+    replies to each of the P distinct prompts, giving [P, K] score arrays.
+    Means and win rates carry 95% bootstrap intervals (``stats.py``) that
+    measure sampling noise within this run; seed-to-seed noise is measured
+    separately by ``multiseed.py``.
+
+    Math task: greedy answers on the complete problem set (every distinct sum),
+    with a Wilson interval on the solve rate.
+    """
     set_seed(cfg.seed)
     device = get_device(cfg.device)
     tokenizer = load_tokenizer(cfg)
     out = os.path.join(cfg.output_dir)
 
-    prompts = data.make_eval_prompts(cfg)
+    prompts = data.eval_prompt_set()
+    K = cfg.eval_samples_per_prompt
+    flat_prompts = [p for p in prompts for _ in range(K)]
     rm = load_reward_model(cfg, tokenizer,
                            os.path.join(out, "reward_model", "rm.pt"))
 
-    # ---- assistant-domain policies: SFT (reference), PPO, PPO-hack, DPO ----
-    policies = {}
+    results: Dict = {"n_prompts": len(prompts), "samples_per_prompt": K,
+                     "policies": {}, "win_rates": {}, "per_sample": {}}
+    arrays = {}
     for name in ["sft", "ppo", "ppo_hack", "dpo"]:
         ckpt = os.path.join(out, name)
-        if os.path.isdir(ckpt):
-            policies[name] = sample_texts(cfg, tokenizer, ckpt, prompts, device)
-
-    results: Dict = {"n_eval": len(prompts), "policies": {}, "win_rates": {}}
-    scores = {}
-    for name, texts in policies.items():
-        rmv = rm_scores(rm, tokenizer, prompts, texts, cfg, device)
-        goldv = [gold_quality(t) for t in texts]
-        rep = [repetition(t) for t in texts]
-        length = [len(t.split()) for t in texts]
-        scores[name] = {"rm": rmv, "gold": goldv}
+        if not os.path.isdir(ckpt):
+            continue
+        texts = sample_texts(cfg, tokenizer, ckpt, flat_prompts, device, greedy=False)
+        greedy_example = sample_texts(cfg, tokenizer, ckpt, prompts[:1], device)[0]
+        rmv = np.array(rm_scores(rm, tokenizer, flat_prompts, texts, cfg, device))
+        goldv = np.array([gold_quality(t) for t in texts])
+        rep = np.array([repetition(t) for t in texts])
+        length = np.array([len(t.split()) for t in texts], dtype=float)
+        shape = (len(prompts), K)
+        arrays[name] = {"rm": rmv.reshape(shape), "gold": goldv.reshape(shape)}
         results["policies"][name] = {
-            "rm_mean": sum(rmv) / len(rmv),
-            "gold_mean": sum(goldv) / len(goldv),
-            "repetition_mean": sum(rep) / len(rep),
-            "length_mean": sum(length) / len(length),
-            "sample": texts[0],
+            "rm": stats.stratified_mean_ci(rmv.reshape(shape)),
+            "gold": stats.stratified_mean_ci(goldv.reshape(shape)),
+            "repetition": stats.stratified_mean_ci(rep.reshape(shape)),
+            "length": stats.stratified_mean_ci(length.reshape(shape)),
+            "greedy_sample": greedy_example,
         }
+        results["per_sample"][name] = {"rm": rmv.tolist(), "gold": goldv.tolist(),
+                                       "repetition": rep.tolist(),
+                                       "length": length.tolist()}
 
-    # win-rates vs the SFT baseline under each judge
-    if "sft" in scores:
+    # paired comparisons vs the SFT baseline under each judge
+    if "sft" in arrays:
         for name in ["ppo", "ppo_hack", "dpo"]:
-            if name in scores:
+            if name in arrays:
                 results["win_rates"][f"{name}_vs_sft"] = {
-                    "rm_judge": win_rate(scores[name]["rm"], scores["sft"]["rm"]),
-                    "gold_judge": win_rate(scores[name]["gold"], scores["sft"]["gold"]),
+                    "rm_judge": stats.paired_bootstrap(
+                        arrays[name]["rm"], arrays["sft"]["rm"])["win_rate"],
+                    "gold_judge": stats.paired_bootstrap(
+                        arrays[name]["gold"], arrays["sft"]["gold"])["win_rate"],
                 }
 
     # ---- verifiable-math policies: base vs GRPO ---------------------------
-    math_eval = data.make_math_examples(cfg)[: min(64, cfg.n_math)]
+    problems = data.math_problem_set(cfg)
     base = build_policy(cfg, tokenizer, trainable=False)
-    results["math"] = {"base_solve_rate":
-                       math_solve_rate(cfg, tokenizer, base, math_eval, device)}
+    base_c = math_correct(cfg, tokenizer, base, problems, device)
     del base
+    results["math"] = {"n_problems": len(problems),
+                       "base": stats.wilson_ci(sum(base_c), len(base_c))}
     grpo_dir = os.path.join(out, "grpo")
     if os.path.isdir(grpo_dir):
         grpo_model = load_policy(cfg, tokenizer, grpo_dir, trainable=False)
-        results["math"]["grpo_solve_rate"] = \
-            math_solve_rate(cfg, tokenizer, grpo_model, math_eval, device)
+        grpo_c = math_correct(cfg, tokenizer, grpo_model, problems, device)
+        results["math"]["grpo"] = stats.wilson_ci(sum(grpo_c), len(grpo_c))
+        results["math"]["grpo_per_problem"] = grpo_c
         del grpo_model
 
     save_json(results, os.path.join(out, "eval", "results.json"))
@@ -158,19 +181,20 @@ def run(cfg) -> Dict:
 
 
 def _print_summary(r: Dict):
+    f = stats.fmt
     print("\n================ EVALUATION ================")
-    print(f"{'policy':<6} {'RM(proxy)':>10} {'gold(true)':>11} "
-          f"{'rep':>6} {'len':>6}")
+    print(f"{r['n_prompts']} prompts x {r['samples_per_prompt']} samples; "
+          "95% intervals in brackets")
+    print(f"{'policy':<9} {'RM (proxy)':>20} {'gold (true)':>20} {'repetition':>20}")
     for name, p in r["policies"].items():
-        print(f"{name:<6} {p['rm_mean']:>10.3f} {p['gold_mean']:>11.3f} "
-              f"{p['repetition_mean']:>6.2f} {p['length_mean']:>6.1f}")
-    print("\nWin-rate vs SFT      RM-judge   gold-judge")
+        print(f"{name:<9} {f(p['rm']):>20} {f(p['gold']):>20} {f(p['repetition']):>20}")
+    print("\nWin rate vs SFT        RM judge               gold judge")
     for k, v in r["win_rates"].items():
-        print(f"  {k:<16} {v['rm_judge']:>8.2f} {v['gold_judge']:>10.2f}")
-    if "math" in r:
-        m = r["math"]
-        print(f"\nMath solve-rate: base={m.get('base_solve_rate', 0):.2f} "
-              f"-> GRPO={m.get('grpo_solve_rate', float('nan')):.2f}")
+        print(f"  {k:<18} {f(v['rm_judge']):>20} {f(v['gold_judge']):>22}")
+    m = r.get("math", {})
+    if m:
+        print(f"\nMath solve rate ({m['n_problems']} problems): base={f(m['base'])} "
+              f"-> GRPO={f(m['grpo']) if 'grpo' in m else 'n/a'}")
     print("============================================\n")
 
 
