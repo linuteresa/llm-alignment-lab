@@ -1,6 +1,6 @@
 # RLHF from Scratch
 
-[![tests](https://github.com/linuteresa/llm-alignment-lab/actions/workflows/tests.yml/badge.svg)](https://github.com/linuteresa/llm-alignment-lab/actions/workflows/tests.yml)
+[![tests](https://github.com/linuteresa/rlhf-from-scratch/actions/workflows/tests.yml/badge.svg)](https://github.com/linuteresa/rlhf-from-scratch/actions/workflows/tests.yml)
 
 The post-training stack behind assistant models (SFT, a reward model, PPO,
 DPO and GRPO), written by hand in PyTorch, plus the measurement needed to tell

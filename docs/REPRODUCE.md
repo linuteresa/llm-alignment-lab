@@ -9,8 +9,8 @@ laptop is usually faster.
 Python 3.10 or newer.
 
 ```bash
-git clone https://github.com/linuteresa/llm-alignment-lab.git
-cd llm-alignment-lab
+git clone https://github.com/linuteresa/rlhf-from-scratch.git
+cd rlhf-from-scratch
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 ```
