@@ -76,7 +76,7 @@ class Config:
     rm_steps: int = 80
     rm_batch_size: int = 16
     rm_lr: float = 5e-4
-    # Reward centering (Eisenstein et al., 2023): penalise (r_chosen + r_rejected)^2
+    # Reward centering: penalise (r_chosen + r_rejected)^2
     # so scores stay near zero instead of drifting to a saturated +/- constant.
     rm_center_coef: float = 0.01
 
@@ -92,7 +92,7 @@ class Config:
     ppo_entropy_coef: float = 0.0
     ppo_gamma: float = 1.0         # RLHF usually uses gamma=1 (no discount)
     ppo_lam: float = 0.95          # GAE lambda
-    ppo_kl_coef: float = 0.2       # per-token KL-to-reference penalty (healthy)
+    ppo_kl_coef: float = 0.2       # per-token KL-to-reference penalty (strong leash)
     # The raw RM score is standardised with the mean/std of RM scores on SFT
     # rollouts (measured once before training), then clipped. Without this the
     # reward's scale depends on the RM's arbitrary offset, and a clip set near
@@ -101,7 +101,8 @@ class Config:
     ppo_reward_clip: float = 5.0   # clip, in standardised units
     ppo_whiten_rewards: bool = False
     # A deliberately under-regularised PPO run for the reward-hacking case study:
-    # same reward setup, only the KL leash is loosened.
+    # same reward setup, only the KL leash is loosened. kl_sweep.py maps the
+    # whole range in between.
     hack_kl_coef: float = 0.005    # weak KL leash -> policy over-optimises the RM
 
     # ------------------------------------------------------------------ DPO

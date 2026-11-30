@@ -11,8 +11,11 @@ Two sources of noise matter here, and they are handled separately:
 
 2. **Training-seed noise** (between runs). RL from a tiny model is noisy: the
    same config with a different seed can land somewhere quite different.
-   This is usually the larger source. Across seeds we report the mean and a
-   Student-t 95% confidence interval for the mean, ``mean +/- t * sd / sqrt(n)``.
+   Across seeds we report the mean and a Student-t 95% confidence interval for
+   the mean, ``mean +/- t * sd / sqrt(n)``. Each per-seed value already contains
+   that seed's sampling noise, so this interval covers both sources; it is the
+   one to quote. (In this repo the two are of similar size: within-seed win-rate
+   intervals have half-width ~0.07, across-seed ones 0.03-0.13.)
 
 Proportions from a single run (e.g. GRPO solve rate on N problems) get a
 Wilson score interval, which behaves well near 0 and 1 where the normal
@@ -42,8 +45,12 @@ def t_quantile_975(df: int) -> float:
     return _T975[df - 1] if df <= len(_T975) else 1.96
 
 
-def mean_ci_t(values: Sequence[float]) -> Dict[str, float]:
-    """Mean and 95% t-interval across independent runs (e.g. seeds)."""
+def mean_ci_t(values: Sequence[float], bounds=None) -> Dict[str, float]:
+    """Mean and 95% t-interval across independent runs (e.g. seeds).
+
+    ``bounds=(0, 1)`` clips the interval to the metric's possible range
+    (e.g. win rates), since the t-interval itself is unbounded.
+    """
     x = np.asarray(values, dtype=float)
     n = len(x)
     m = float(x.mean()) if n else float("nan")
@@ -52,7 +59,10 @@ def mean_ci_t(values: Sequence[float]) -> Dict[str, float]:
                 "sd": float("nan"), "n": n}
     sd = float(x.std(ddof=1))
     half = t_quantile_975(n - 1) * sd / math.sqrt(n)
-    return {"mean": m, "lo": m - half, "hi": m + half, "sd": sd, "n": n}
+    lo, hi = m - half, m + half
+    if bounds is not None:
+        lo, hi = max(lo, bounds[0]), min(hi, bounds[1])
+    return {"mean": m, "lo": lo, "hi": hi, "sd": sd, "n": n}
 
 
 def bootstrap_ci(values: Sequence[float], stat: Callable = np.mean,

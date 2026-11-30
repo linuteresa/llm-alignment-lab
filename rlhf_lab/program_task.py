@@ -85,9 +85,9 @@ def main():
     summary = {
         "seeds": a.seeds, "n_problems": len(env.eval_problems(cfg)),
         "baselines": baselines,
-        "warmup_solve_rate": stats.mean_ci_t([r["warmup"]["solved"]["mean"] for r in results]),
-        "grpo_solve_rate": stats.mean_ci_t([r["grpo"]["solved"]["mean"] for r in results]),
-        "grpo_tests_passed": stats.mean_ci_t([r["grpo"]["tests_passed"] for r in results]),
+        "warmup_solve_rate": stats.mean_ci_t([r["warmup"]["solved"]["mean"] for r in results], bounds=(0, 1)),
+        "grpo_solve_rate": stats.mean_ci_t([r["grpo"]["solved"]["mean"] for r in results], bounds=(0, 1)),
+        "grpo_tests_passed": stats.mean_ci_t([r["grpo"]["tests_passed"] for r in results], bounds=(0, 1)),
         "grpo_per_seed": [r["grpo"]["solved"]["mean"] for r in results],
         "distinct_answers_per_seed": [r["grpo"]["distinct_answers"] for r in results],
         "seeds_beating_best_shortcut": int(sum(r["grpo"]["solved"]["mean"] > best_shortcut
@@ -111,8 +111,12 @@ def main():
         half = stats.t_quantile_975(len(Ys) - 1) * Ys.std(0, ddof=1) / np.sqrt(len(Ys))
         ax.fill_between(xs, m - half, m + half, color="tab:green", alpha=0.2, lw=0)
     ax.plot(xs, m, color="tab:green", label="all tests pass (sampled, 10-iter mean)")
-    for (name, v), ls in zip(baselines.items(), ["--", ":"]):
-        ax.axhline(v, ls=ls, color="gray", lw=1, label=f"shortcut: {name} ({v:.2f})")
+    by_value = {}
+    for name, v in baselines.items():           # merge shortcuts with equal scores
+        by_value.setdefault(round(v, 6), []).append(name)
+    for (v, names), ls in zip(by_value.items(), ["--", ":"]):
+        ax.axhline(v, ls=ls, color="gray", lw=1,
+                   label=f"shortcut: {' / '.join(names)} ({v:.2f})")
     ax.set_ylim(0, 1.05); ax.set_xlabel("GRPO iteration")
     ax.set_title(f"Program synthesis graded by unit tests ({len(a.seeds)} seeds, 95% CI)")
     ax.legend(fontsize=8, loc="upper left")
